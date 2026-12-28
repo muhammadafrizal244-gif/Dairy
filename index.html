@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Diary Kita</title>
+<style>
+:root{--bg:#fbe4e8;--card:#fff8f9;--ink:#3d0c26;--berry:#5b1238;--crimson:#b0123b;--rose:#e0607e}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,sans-serif}
+main{max-width:34rem;margin:auto;padding:1rem}
+h1,h2{font-family:Georgia,serif;color:var(--berry)}
+button,input,select,textarea{font:inherit;padding:.6rem .8rem;border-radius:.75rem;border:1.5px solid var(--rose);background:var(--card);color:var(--ink);box-sizing:border-box}
+button{cursor:pointer;background:var(--crimson);border-color:var(--crimson);color:#fff;margin:.2rem}
+input,select,textarea{width:100%;margin:.25rem 0}
+.card{background:var(--card);border-left:5px solid var(--rose);border-radius:1rem;padding:.8rem 1rem;margin:.7rem 0;overflow-wrap:anywhere}
+</style>
+</head>
+<body>
+<main id="app">Memuat...</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+// Isi dari dashboard Supabase (Project Settings > API)
+const URL_='https://YOUR-PROJECT.supabase.co', KEY='YOUR-ANON-KEY';
+const db=supabase.createClient(URL_,KEY), app=document.getElementById('app');
+const FEEL=['Aku mau perhatianmu','Chat aku dong','Kamu lagi apa?','Aku kangen','Mau ditelepon','Butuh dipeluk'];
+const TAGS=['Kamu bikin aku senang','Kamu bikin aku sedih','Saran untuk kamu','Yang perlu kamu pahami'];
+const NEEDS=['Dengarkan aja','Bantu cari solusi','Hibur aku','Beri aku waktu'];
+const QUICK=['Aku di sini','Aku juga kangen','Lagi sibuk, nanti aku kabari','Aku telepon ya'];
+let role=null, channel=null;
+const esc=s=>String(s).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
+const btn=(a,label,id='')=>`<button type="button" data-a="${a}" data-id="${id}">${label}</button>`;
+const opts=a=>a.map(x=>`<option>${x}</option>`).join('');
+const check=r=>{if(r.error){alert('Gagal: '+r.error.message);throw r.error}return r.data};
+
+function notify(text){
+  if(window.Notification&&Notification.permission==='granted'){try{new Notification('Diary Kita',{body:text})}catch(e){}}
+}
+async function start(){
+  const {data:{session}}=await db.auth.getSession();
+  if(!session){
+    app.innerHTML='<h1>Diary Kita</h1><form data-f="login"><input name="email" type="email" placeholder="Email" required><input name="pass" type="password" placeholder="Kata sandi" required><button>Masuk</button></form>';
+    return;
+  }
+  const me=check(await db.from('members').select('role').maybeSingle());
+  if(!me){app.innerHTML='<p>Akun ini belum terdaftar.</p>'+btn('out','Keluar');return}
+  role=me.role;
+  if(!channel){
+    channel=db.channel('kita').on('postgres_changes',{event:'*',schema:'public'},p=>{
+      if(role==='ijal'&&p.eventType==='INSERT'&&p.table==='pings')notify(p.new.feel);
+      if(p.eventType==='INSERT'&&p.table==='replies'&&p.new.by_role!==role)notify('Ada balasan baru');
+      // jangan hapus tulisan yang sedang diketik
+      if(![...app.querySelectorAll('textarea,input')].some(e=>e.value))render();
+    }).subscribe();
+  }
+  render();
+}
+async function render(){
+  const her=role==='dia';
+  const pings=check(await db.from('pings').select().order('id',{ascending:false}).limit(10));
+  const notes=check(await db.from('notes').select('*, replies(*)').order('id',{ascending:false}));
+  let h=`<h1>${her?'Hai, Jehan':'Hai, Ijal'}</h1>${btn('out','Keluar')}${btn('perm','Aktifkan notifikasi')}${btn('refresh','Muat ulang')}`;
+  if(her)h+='<h2>Perasaanmu sekarang</h2>'+FEEL.map((f,i)=>btn('ping',f,i)).join('');
+  h+='<h2>Panggilan</h2>'+pings.map(p=>`<div class="card"><b>${esc(p.feel)}</b><br>${p.answer?'Balasan: '+esc(p.answer):her?'Menunggu balasan':QUICK.map((q,i)=>btn('ans',q,p.id+':'+i)).join('')}</div>`).join('');
+  if(her)h+=`<h2>Tulis diary</h2><form data-f="note"><select name="tag">${opts(TAGS)}</select><select name="need">${opts(NEEDS)}</select><textarea name="body" rows="3" placeholder="Ceritakan apa adanya" required></textarea><button value="share">Bagikan</button><button value="draft">Simpan draf</button></form>`;
+  h+='<h2>Cerita</h2>'+notes.map(n=>`<div class="card"><b>${esc(n.tag)}</b><br><small>Butuh: ${esc(n.need)}${n.status?' | '+esc(n.status):''}${n.shared?'':' | draf'}</small><p>${esc(n.body)}</p>${n.replies.sort((a,b)=>a.id-b.id).map(r=>`<p><b>${r.by_role==='dia'?'Jehan':'Ijal'}:</b> ${esc(r.body)}</p>`).join('')}${n.shared?`<form data-f="reply" data-id="${n.id}"><input name="body" placeholder="Tulis balasan" required><button>Kirim</button></form>`:''}${her?(n.shared?'':btn('share','Bagikan',n.id))+(n.status==='Sedang dicoba'?btn('done','Sudah terasa berubah',n.id):'')+btn('del','Hapus',n.id):n.status==='Selesai'?'':btn('heard','Aku dengar',n.id)+btn('try','Aku coba',n.id)}</div>`).join('');
+  app.innerHTML=h;
+}
+app.onclick=async e=>{
+  const b=e.target.closest('[data-a]');if(!b)return;
+  const {a,id}=b.dataset;
+  if(a==='out'){await db.auth.signOut();location.reload();return}
+  if(a==='perm'){if(window.Notification)await Notification.requestPermission();return}
+  if(a==='ping')check(await db.from('pings').insert({feel:FEEL[id]}));
+  if(a==='ans'){const [p,i]=id.split(':');check(await db.from('pings').update({answer:QUICK[i]}).eq('id',p))}
+  if(a==='share')check(await db.from('notes').update({shared:true}).eq('id',id));
+  if(a==='done')check(await db.from('notes').update({status:'Selesai'}).eq('id',id));
+  if(a==='del'){if(!confirm('Hapus cerita ini?'))return;check(await db.from('notes').delete().eq('id',id))}
+  if(a==='heard'||a==='try')check(await db.rpc('set_status',{note:+id,s:a==='try'?'Sedang dicoba':'Didengar'}));
+  render();
+};
+app.onsubmit=async e=>{
+  e.preventDefault();
+  const f=e.target, v=Object.fromEntries(new FormData(f));
+  if(f.dataset.f==='login'){check(await db.auth.signInWithPassword({email:v.email,password:v.pass}));return start()}
+  if(f.dataset.f==='note')check(await db.from('notes').insert({...v,shared:e.submitter?.value!=='draft'}));
+  if(f.dataset.f==='reply')check(await db.from('replies').insert({note_id:+f.dataset.id,by_role:role,body:v.body}));
+  f.reset();render();
+};
+start();
+</script>
+</body>
+</html>
