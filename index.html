@@ -33,12 +33,12 @@ const opts=a=>a.map(x=>`<option>${x}</option>`).join('');
 const check=r=>{if(r.error){alert('Gagal: '+r.error.message);throw r.error}return r.data};
 
 function notify(text){
-  if(window.Notification&&Notification.permission==='granted'){try{new Notification('Diary Kita',{body:text})}catch(e){}}
+  if(window.Notification&&Notification.permission==='granted'){try{new Notification('Understand Me',{body:text})}catch(e){}}
 }
 async function start(){
   const {data:{session}}=await db.auth.getSession();
   if(!session){
-    app.innerHTML='<h1>Diary Kita</h1><form data-f="login"><input name="email" type="email" placeholder="Email" required><input name="pass" type="password" placeholder="Kata sandi" required><button>Masuk</button></form>';
+    app.innerHTML='<h1>Understand Me</h1><form data-f="login"><input name="email" type="email" placeholder="Email" required><input name="pass" type="password" placeholder="Kata sandi" required><button>Masuk</button></form>';
     return;
   }
   const me=check(await db.from('members').select('role').maybeSingle());
